@@ -1,0 +1,47 @@
+name: Déploiement
+
+# develop → préprod, main → production.
+# Le runner tourne sur le serveur cible (label bondiz-preprod ou bondiz-prod),
+# qui construit l'image depuis son propre clone du dépôt.
+on:
+  push:
+    branches: [main, develop]
+  workflow_dispatch:
+
+jobs:
+  deploy:
+    name: Mise en ligne (${{ github.ref_name == 'main' && 'production' || 'préprod' }})
+    if: contains(fromJSON('["main","develop"]'), github.ref_name)
+    runs-on: [self-hosted, "${{ github.ref_name == 'main' && 'bondiz-prod' || 'bondiz-preprod' }}"]
+    environment: ${{ github.ref_name == 'main' && 'production' || 'preprod' }}
+    concurrency:
+      group: deploiement-pwa-${{ github.ref_name }}
+      cancel-in-progress: false
+
+    steps:
+      - name: Mise à jour du code
+        working-directory: /opt/bondiz/src/bondiz-app
+        run: |
+          git fetch origin ${{ github.ref_name }}
+          git reset --hard ${{ github.sha }}
+          git log --oneline -1
+          cp deploy/docker-compose.server.yml /opt/bondiz/docker-compose.pwa.yml
+
+      - name: Construction et redémarrage
+        working-directory: /opt/bondiz
+        run: docker compose -f docker-compose.pwa.yml up -d --build
+
+      - name: Vérification
+        run: |
+          for i in $(seq 1 20); do
+            code=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8081/login || true)
+            echo "   /login → $code"
+            [ "$code" = "200" ] && exit 0
+            sleep 3
+          done
+          docker compose -f /opt/bondiz/docker-compose.pwa.yml logs --tail 30 pwa
+          exit 1
+
+      - name: Nettoyage des anciennes images
+        if: success()
+        run: docker image prune -f
