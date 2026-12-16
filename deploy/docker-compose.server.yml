@@ -1,0 +1,22 @@
+# Copié dans /opt/bondiz/docker-compose.pwa.yml par le workflow de déploiement.
+# L'image est construite sur le serveur, depuis son clone /opt/bondiz/src/bondiz-app.
+name: bondiz-pwa
+
+services:
+  pwa:
+    build:
+      context: ./src/bondiz-app
+      args:
+        # Relative : l'app appelle l'API sur le domaine qui l'a servie
+        # (app.bondiz.fr, app-preprod.bondiz.fr ou l'IP du serveur).
+        EXPO_PUBLIC_STRAPI_URL: /api
+    image: bondiz-pwa:local
+    container_name: bondiz-pwa
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8081:80"
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
